@@ -17,6 +17,22 @@ const categories = [
   "Children's Book",
 ];
 
+const coverIdsByTitle: Record<string, number> = {
+  "The Midnight Library": 10313767,
+  "The Secret Garden": 12622062,
+  "The Ocean at the End of the Lane": 7258156,
+  "The Silent Patient": 9407338,
+  "The Little Prince": 10708272,
+  Educated: 8314077,
+  "Project Hail Mary": 11200092,
+  "Book Lovers": 11567819,
+  "Six of Crows": 12667417,
+  "Good Omens": 10482258,
+  "A Brief History of Time": 10432365,
+  "Hidden Figures": 10661694,
+  "The Hunger Games": 12646537,
+};
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
@@ -32,6 +48,7 @@ function SearchIcon() {
 
 function App() {
   const [books, setBooks] = useState<Book[]>([]);
+  const [loadedCoverIds, setLoadedCoverIds] = useState<Set<string>>(() => new Set());
   const [borrowRequests, setBorrowRequests] = useState<BorrowRequest[]>([]);
   const [session, setSession] = useState<Session | null>(null);
   const [activeCategory, setActiveCategory] = useState("All");
@@ -274,204 +291,300 @@ function App() {
   }
 
   return (
-    <>
-      <header className="site-header">
-        <div className="header-inner">
-          <a className="brand" href="#" aria-label="Charissa Library home">
-            <span className="brand-mark" aria-hidden="true">B</span>
-            <span className="brand-copy">
-              <span className="brand-name">Charissa Library</span>
-              <span className="brand-tagline">The neighborhood library</span>
-            </span>
-          </a>
+    <div className="app-shell">
+      <aside className="sidebar">
+        <a className="brand" href="#" aria-label="Charissa Library home">
+          <span className="brand-mark" aria-hidden="true">C</span>
+          <span className="brand-copy">
+            <span className="brand-name">Charissa Library</span>
+            <span className="brand-tagline">Community collection</span>
+          </span>
+        </a>
 
-          <label className="search-box">
-            <SearchIcon />
-            <input
-              id="searchInput"
-              type="search"
-              placeholder="Search books, authors, or genres"
-              autoComplete="off"
-              aria-label="Search books, authors, or genres"
-              value={searchTerm}
-              onChange={(event) => setSearchTerm(event.target.value)}
-            />
-            <kbd aria-hidden="true"><span>⌘</span> K</kbd>
-          </label>
+        <div className="sidebar-section">
+          <p className="sidebar-label">LIBRARY</p>
+          <button
+            className={`sidebar-link${activeCategory === "All" ? " active" : ""}`}
+            type="button"
+            aria-label="Discover books"
+            onClick={() => setActiveCategory("All")}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H20v15H5.5A1.5 1.5 0 0 1 4 17.5zM4 16h16M8 8h8m-8 3h6" />
+            </svg>
+            <span>Discover books</span>
+            <span className="sidebar-count">{books.length}</span>
+          </button>
+        </div>
 
-          <div className="welcome">
-            <span className="welcome-copy">
-              <span className="welcome-label">{session ? "Signed in as" : "Welcome to"}</span>
-              <span className="welcome-title">{session?.user.email ?? "your next chapter"}</span>
-            </span>
+        <div className="sidebar-section genre-section">
+          <p className="sidebar-label">QUICK BROWSE</p>
+          {["Fiction", "Fantasy", "Romance", "Non-Fiction"].map((category) => (
             <button
-              className="profile-mark"
+              className={`sidebar-link${activeCategory === category ? " active" : ""}`}
+              type="button"
+              key={category}
+              aria-label={`Browse ${category}`}
+              onClick={() => setActiveCategory(category)}
+            >
+              <span className="genre-dot" aria-hidden="true" />
+              <span>{category}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="sidebar-note">
+          <span className="sidebar-note-mark" aria-hidden="true">✦</span>
+          <p>Good books make<br />good company.</p>
+          <span>Find yours today.</span>
+        </div>
+
+        <div className="sidebar-bottom">
+          <span className="sidebar-avatar" aria-hidden="true">
+            {session?.user.email?.slice(0, 1).toUpperCase() ?? "R"}
+          </span>
+          <span className="sidebar-account">
+            <strong>{session?.user.email ?? "Reader account"}</strong>
+            <span>{session ? "Library member" : "Browse as a guest"}</span>
+          </span>
+        </div>
+      </aside>
+
+      <div className="workspace">
+        <header className="topbar">
+          <div className="mobile-brand">
+            <span className="brand-mark" aria-hidden="true">C</span>
+            <span>Charissa Library</span>
+          </div>
+          <div className="breadcrumbs" aria-label="Breadcrumb">
+            <span>Borrower portal</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+            <strong>Discover</strong>
+          </div>
+          <div className="topbar-tools">
+            <span className="online-status"><span />Collection open</span>
+            <span className="topbar-divider" />
+            <button
+              className="account-button"
               type="button"
               aria-label={session ? "Sign out" : "Sign in"}
               onClick={session ? () => void handleSignOut() : openAuthDialog}
               disabled={!supabase}
             >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="7.5" r="2.4" />
-                <path d="M7.5 19v-1.6a4.5 4.5 0 0 1 9 0V19zM12 10v4m-2-2h4" />
-              </svg>
+              <span className="account-copy">
+                <span>{session ? "SIGNED IN" : "YOUR ACCOUNT"}</span>
+                <strong>{session?.user.email ?? "Sign in"}</strong>
+              </span>
+              <span className="account-avatar" aria-hidden="true">
+                {session?.user.email?.slice(0, 1).toUpperCase() ?? "R"}
+              </span>
             </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="page-shell">
-        <section className="hero" aria-labelledby="hero-title">
-          <div className="hero-rings" aria-hidden="true" />
-          <div className="hero-copy">
-            <p className="eyebrow-pill"><span />A little wonder, waiting on every shelf</p>
-            <h1 id="hero-title">
-              Find a story <span>worth<br className="desktop-break" /> staying up for.</span>
-            </h1>
-            <p className="hero-description">
-              Browse the collection, discover a new favorite, and borrow a book to take home.
-            </p>
-          </div>
-          <div className="hero-stats" aria-label="Collection summary">
-            <div className="stat-card">
-              <strong>{books.length}</strong>
-              <span>Books to explore</span>
+        <main className="main-content">
+          <section className="welcome-panel" aria-labelledby="hero-title">
+            <div className="welcome-copy-main">
+              <p className="welcome-kicker"><span />A COMMUNITY LIBRARY</p>
+              <h1 id="hero-title">A good book<br /><em>changes everything.</em></h1>
+              <p className="welcome-description">
+                Browse a thoughtfully chosen collection and find a story that stays with you.
+              </p>
             </div>
-            <div className="stat-card">
-              <strong>{activeRequestCount}</strong>
-              <span>My requests</span>
-            </div>
-          </div>
-        </section>
-
-        {!supabase && (
-          <div className="status-banner" role="alert">
-            Supabase isn&apos;t configured. Copy <code>.env.example</code> to <code>.env.local</code>,
-            add your project URL and public anon key, and restart the app.
-          </div>
-        )}
-        {pageMessage && (
-          <div className="status-banner" role="alert">
-            {pageMessage}
-            <button type="button" onClick={() => setPageMessage("")} aria-label="Dismiss message">
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        <nav className="category-list" aria-label="Filter books by category">
-          {categories.map((category) => (
-            <button
-              className="category-chip"
-              type="button"
-              aria-pressed={category === activeCategory}
-              key={category}
-              onClick={() => setActiveCategory(category)}
-            >
-              {category}
-            </button>
-          ))}
-        </nav>
-
-        <section className="collection" aria-labelledby="collection-title">
-          <div className="collection-heading">
-            <div>
-              <p className="section-kicker">The collection</p>
-              <h2 id="collection-title">Picked for curious minds</h2>
-            </div>
-            <p className="results-count" aria-live="polite">
-              {visibleBooks.length} {visibleBooks.length === 1 ? "book" : "books"} in this view
-            </p>
-          </div>
-
-          <div className="book-grid">
-            {isLoadingBooks ? (
-              <div className="empty-state">
-                <h3>Finding your next story…</h3>
-                <p>Loading the collection from Charissa Library.</p>
+            <div className="welcome-stats" aria-label="Collection summary">
+              <div className="welcome-stat">
+                <strong>{books.length.toString().padStart(2, "0")}</strong>
+                <span>Books to explore</span>
               </div>
-            ) : visibleBooks.length === 0 ? (
-              <div className="empty-state">
-                <span className="empty-icon" aria-hidden="true"><SearchIcon /></span>
-                <h3>{searchTerm || activeCategory !== "All" ? "No stories found just yet" : "The shelves are waiting"}</h3>
-                <p>
-                  {searchTerm || activeCategory !== "All"
-                    ? "Try a different title, author, or category."
-                    : "Books will appear here once they are added to the Supabase catalog."}
+              <div className="welcome-stat-separator" />
+              <div className="welcome-stat">
+                <strong>{activeRequestCount.toString().padStart(2, "0")}</strong>
+                <span>My requests</span>
+              </div>
+            </div>
+            <div className="welcome-art" aria-hidden="true">
+              <span className="art-sun" />
+              <span className="art-book art-book-one" />
+              <span className="art-book art-book-two" />
+              <span className="art-book art-book-three" />
+              <span className="art-shelf" />
+            </div>
+          </section>
+
+          {!supabase && (
+            <div className="status-banner" role="alert">
+              Supabase isn&apos;t configured. Copy <code>.env.example</code> to <code>.env.local</code>,
+              add your project URL and public anon key, and restart the app.
+            </div>
+          )}
+          {pageMessage && (
+            <div className="status-banner" role="alert">
+              {pageMessage}
+              <button type="button" onClick={() => setPageMessage("")} aria-label="Dismiss message">
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          <section className="collection" id="collection" aria-labelledby="collection-title">
+            <div className="catalog-toolbar">
+              <div>
+                <p className="section-kicker">THE CATALOG</p>
+                <h2 id="collection-title">Explore the collection</h2>
+                <p className="catalog-description">A story for every mood, season, and curious mind.</p>
+              </div>
+              <label className="search-box">
+                <SearchIcon />
+                <input
+                  id="searchInput"
+                  type="search"
+                  placeholder="Search title, author, genre"
+                  autoComplete="off"
+                  aria-label="Search books, authors, or genres"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                />
+                <kbd aria-hidden="true">⌘ K</kbd>
+              </label>
+            </div>
+
+            <nav className="category-list" aria-label="Filter books by category">
+              {categories.map((category) => (
+                <button
+                  className="category-chip"
+                  type="button"
+                  aria-pressed={category === activeCategory}
+                  key={category}
+                  onClick={() => setActiveCategory(category)}
+                >
+                  {category === "All" ? "All titles" : category}
+                </button>
+              ))}
+            </nav>
+
+            <div className="collection-heading">
+              <div>
+                <h3>{activeCategory === "All" ? "All titles" : activeCategory}</h3>
+                <p aria-live="polite">
+                  {visibleBooks.length} {visibleBooks.length === 1 ? "book" : "books"} to browse
                 </p>
               </div>
-            ) : (
-              visibleBooks.map((book) => {
-                const request = requestByBook.get(book.id);
-                const isPending = request?.status === "pending";
-                const isApproved = request?.status === "approved";
-                const isBusy = busyBookId === book.id;
-                const isUnavailable = book.available_copies === 0;
-                const requestStatus = request ? {
-                  pending: "Request pending",
-                  approved: "Borrowed",
-                  rejected: "Not approved",
-                  returned: "Returned",
-                  cancelled: "Cancelled",
-                }[request.status] : null;
+              <span className="sort-label">SORTED ALPHABETICALLY</span>
+            </div>
 
-                return (
-                  <article className="book-card" key={book.id}>
-                    <div className={`book-cover ${book.cover_theme}`} role="img" aria-label={`Illustrated cover for ${book.cover_title}`}>
-                      <span className="cover-decoration" aria-hidden="true" />
-                      <div className="cover-label">
-                        <span>{book.cover_note}</span>
-                        <strong>{book.cover_title}</strong>
-                      </div>
-                    </div>
-                    <div className="book-info">
-                      <div className="book-meta">
-                        <span className="genre-label">{book.genre}</span>
-                        <span className={isUnavailable ? "availability unavailable" : "availability"}>
-                          {requestStatus ?? `${book.available_copies} available`}
-                        </span>
-                      </div>
-                      <h3 className="book-title" title={book.title}>{book.title}</h3>
-                      <p className="book-author">{book.author}</p>
-                      <button
-                        className={`borrow-button${isPending || isApproved ? " is-borrowed" : ""}`}
-                        type="button"
-                        aria-pressed={isPending}
-                        disabled={
-                          !supabase ||
-                          isBusy ||
-                          isLoadingRequests ||
-                          isApproved ||
-                          (isUnavailable && !isPending)
-                        }
-                        onClick={() => void handleBookAction(book)}
-                      >
-                        {isBusy
-                          ? "Saving…"
-                          : isPending
-                            ? "Cancel request"
-                            : isApproved
-                              ? "Currently borrowed"
-                              : isUnavailable
-                                ? "Unavailable"
-                                : session
-                                  ? "Request a copy"
-                                  : "Sign in to request"}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })
-            )}
-          </div>
-        </section>
+            <div className="book-grid">
+              {isLoadingBooks ? (
+                <div className="empty-state">
+                  <span className="loading-indicator" aria-hidden="true" />
+                  <h3>Loading the collection</h3>
+                  <p>Finding your next great read.</p>
+                </div>
+              ) : visibleBooks.length === 0 ? (
+                <div className="empty-state">
+                  <span className="empty-icon" aria-hidden="true"><SearchIcon /></span>
+                  <h3>{searchTerm || activeCategory !== "All" ? "No titles found" : "The shelves are ready"}</h3>
+                  <p>
+                    {searchTerm || activeCategory !== "All"
+                      ? "Try another search or choose a different category."
+                      : "Books will appear here once they are added to the catalog."}
+                  </p>
+                </div>
+              ) : (
+                visibleBooks.map((book) => {
+                  const request = requestByBook.get(book.id);
+                  const isPending = request?.status === "pending";
+                  const isApproved = request?.status === "approved";
+                  const isBusy = busyBookId === book.id;
+                  const isUnavailable = book.available_copies === 0;
+                  const coverId = coverIdsByTitle[book.title];
+                  const hasCoverPhoto = loadedCoverIds.has(book.id);
+                  const requestStatus = request ? {
+                    pending: "Request pending",
+                    approved: "Borrowed",
+                    rejected: "Not approved",
+                    returned: "Returned",
+                    cancelled: "Cancelled",
+                  }[request.status] : null;
 
-        <footer className="site-footer">
-          <span className="footer-mark" aria-hidden="true">B</span>
-          <p>A little more wonder, one page at a time.</p>
-          <span className="footer-note">Charissa Library · Neighborhood library</span>
-        </footer>
-      </main>
+                  return (
+                    <article className="book-card" key={book.id}>
+                        <div className={`book-cover ${book.cover_theme}${hasCoverPhoto ? " photo-loaded" : ""}`}>
+                          {coverId && (
+                            <img
+                              className="book-cover-image"
+                              src={`https://covers.openlibrary.org/b/id/${coverId}-L.jpg?default=false`}
+                              alt={`Cover of ${book.title}`}
+                              loading="lazy"
+                              decoding="async"
+                              onLoad={() => {
+                                setLoadedCoverIds((current) => new Set(current).add(book.id));
+                              }}
+                              onError={(event) => {
+                                event.currentTarget.hidden = true;
+                              }}
+                            />
+                          )}
+                          {!hasCoverPhoto && (
+                            <>
+                              <span className="cover-decoration" aria-hidden="true" />
+                              <div className="cover-label">
+                                <span>{book.cover_note}</span>
+                                <strong>{book.cover_title}</strong>
+                              </div>
+                              <span className="cover-edition">CHARISSA LIBRARY</span>
+                            </>
+                          )}
+                      </div>
+                      <div className="book-info">
+                        <div className="book-meta">
+                          <span className="genre-label">{book.genre}</span>
+                          <span className={isUnavailable ? "availability unavailable" : "availability"}>
+                            {requestStatus ?? `${book.available_copies} available`}
+                          </span>
+                        </div>
+                        <h3 className="book-title" title={book.title}>{book.title}</h3>
+                        <p className="book-author">{book.author}</p>
+                        <button
+                          className={`borrow-button${isPending || isApproved ? " is-borrowed" : ""}`}
+                          type="button"
+                          aria-pressed={isPending}
+                          disabled={
+                            !supabase ||
+                            isBusy ||
+                            isLoadingRequests ||
+                            isApproved ||
+                            (isUnavailable && !isPending)
+                          }
+                          onClick={() => void handleBookAction(book)}
+                        >
+                          {isBusy
+                            ? "Saving request…"
+                            : isPending
+                              ? "Cancel request"
+                              : isApproved
+                                ? "Currently borrowed"
+                                : isUnavailable
+                                  ? "Currently unavailable"
+                                  : session
+                                    ? "Request this book"
+                                    : "Sign in to request"}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </section>
+
+          <footer className="site-footer">
+            <span>CHARISSA LIBRARY</span>
+            <p>A little more wonder, one page at a time.</p>
+            <span className="cover-credit">Book cover images via Open Library</span>
+            <span>Borrower collection · {new Date().getFullYear()}</span>
+          </footer>
+        </main>
+      </div>
 
       {isAuthDialogOpen && (
         <div
@@ -489,7 +602,8 @@ function App() {
             >
               ×
             </button>
-            <p className="section-kicker">Your library account</p>
+            <span className="dialog-brand-mark" aria-hidden="true">C</span>
+            <p className="section-kicker">YOUR LIBRARY ACCOUNT</p>
             <h2 id="auth-title">{authMode === "signIn" ? "Welcome back" : "Join the library"}</h2>
             <p className="auth-description">
               {authMode === "signIn"
@@ -536,7 +650,7 @@ function App() {
           </section>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
