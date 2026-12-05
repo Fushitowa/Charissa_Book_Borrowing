@@ -1,134 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-
-type Book = {
-  id: string;
-  title: string;
-  author: string;
-  genre: string;
-  cover: string;
-  coverTitle: string;
-  coverNote: string;
-};
-
-const books: Book[] = [
-  {
-    id: "midnight-library",
-    title: "The Midnight Library",
-    author: "Matt Haig",
-    genre: "Fiction",
-    cover: "cover-moonlit",
-    coverTitle: "The Midnight Library",
-    coverNote: "A novel",
-  },
-  {
-    id: "secret-garden",
-    title: "The Secret Garden",
-    author: "Frances Hodgson Burnett",
-    genre: "Children's Book",
-    cover: "cover-garden",
-    coverTitle: "The Secret Garden",
-    coverNote: "A timeless classic",
-  },
-  {
-    id: "ocean-at-the-end",
-    title: "The Ocean at the End of the Lane",
-    author: "Neil Gaiman",
-    genre: "Fantasy",
-    cover: "cover-sea",
-    coverTitle: "The Ocean at the End of the Lane",
-    coverNote: "A novel",
-  },
-  {
-    id: "silent-patient",
-    title: "The Silent Patient",
-    author: "Alex Michaelides",
-    genre: "Horror",
-    cover: "cover-amber",
-    coverTitle: "The Silent Patient",
-    coverNote: "A psychological thriller",
-  },
-  {
-    id: "little-prince",
-    title: "The Little Prince",
-    author: "Antoine de Saint-Exupéry",
-    genre: "Children's Book",
-    cover: "cover-violet",
-    coverTitle: "The Little Prince",
-    coverNote: "A beloved story",
-  },
-  {
-    id: "educated",
-    title: "Educated",
-    author: "Tara Westover",
-    genre: "Non-Fiction",
-    cover: "cover-sunrise",
-    coverTitle: "Educated",
-    coverNote: "A memoir",
-  },
-  {
-    id: "project-hail-mary",
-    title: "Project Hail Mary",
-    author: "Andy Weir",
-    genre: "Sci-Fi",
-    cover: "cover-forest",
-    coverTitle: "Project Hail Mary",
-    coverNote: "A novel",
-  },
-  {
-    id: "book-lovers",
-    title: "Book Lovers",
-    author: "Emily Henry",
-    genre: "Romance",
-    cover: "cover-sky",
-    coverTitle: "Book Lovers",
-    coverNote: "A novel",
-  },
-  {
-    id: "six-of-crows",
-    title: "Six of Crows",
-    author: "Leigh Bardugo",
-    genre: "Fantasy",
-    cover: "cover-violet",
-    coverTitle: "Six of Crows",
-    coverNote: "A thrilling adventure",
-  },
-  {
-    id: "good-omens",
-    title: "Good Omens",
-    author: "Terry Pratchett & Neil Gaiman",
-    genre: "Fiction",
-    cover: "cover-amber",
-    coverTitle: "Good Omens",
-    coverNote: "The nice and accurate prophecies",
-  },
-  {
-    id: "brief-history",
-    title: "A Brief History of Time",
-    author: "Stephen Hawking",
-    genre: "Educational",
-    cover: "cover-moonlit",
-    coverTitle: "A Brief History of Time",
-    coverNote: "From the Big Bang to Black Holes",
-  },
-  {
-    id: "hidden-figures",
-    title: "Hidden Figures",
-    author: "Margot Lee Shetterly",
-    genre: "History",
-    cover: "cover-sunrise",
-    coverTitle: "Hidden Figures",
-    coverNote: "The American dream",
-  },
-  {
-    id: "hunger-games",
-    title: "The Hunger Games",
-    author: "Suzanne Collins",
-    genre: "Action",
-    cover: "cover-forest",
-    coverTitle: "The Hunger Games",
-    coverNote: "A novel",
-  },
-];
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import type { Session } from "@supabase/supabase-js";
+import type { Book, BorrowRequest } from "./lib/database.types";
+import { supabase } from "./lib/supabase";
 
 const categories = [
   "All",
@@ -144,6 +17,10 @@ const categories = [
   "Children's Book",
 ];
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Something went wrong. Please try again.";
+}
+
 function SearchIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -154,9 +31,21 @@ function SearchIcon() {
 }
 
 function App() {
+  const [books, setBooks] = useState<Book[]>([]);
+  const [borrowRequests, setBorrowRequests] = useState<BorrowRequest[]>([]);
+  const [session, setSession] = useState<Session | null>(null);
   const [activeCategory, setActiveCategory] = useState("All");
   const [searchTerm, setSearchTerm] = useState("");
-  const [borrowedBooks, setBorrowedBooks] = useState<Set<string>>(() => new Set());
+  const [isLoadingBooks, setIsLoadingBooks] = useState(true);
+  const [isLoadingRequests, setIsLoadingRequests] = useState(false);
+  const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
+  const [isAuthDialogOpen, setIsAuthDialogOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"signIn" | "signUp">("signIn");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [pageMessage, setPageMessage] = useState("");
+  const [busyBookId, setBusyBookId] = useState<string | null>(null);
 
   const visibleBooks = useMemo(() => {
     const query = searchTerm.trim().toLocaleLowerCase();
@@ -166,7 +55,116 @@ function App() {
       const searchableText = `${book.title} ${book.author} ${book.genre}`.toLocaleLowerCase();
       return matchesCategory && (!query || searchableText.includes(query));
     });
-  }, [activeCategory, searchTerm]);
+  }, [activeCategory, books, searchTerm]);
+
+  const requestByBook = useMemo(() => {
+    const requests = new Map<string, BorrowRequest>();
+    for (const request of borrowRequests) {
+      if (!requests.has(request.book_id)) requests.set(request.book_id, request);
+    }
+    return requests;
+  }, [borrowRequests]);
+
+  const activeRequestCount = [...requestByBook.values()].filter(
+    (request) => request.status === "pending" || request.status === "approved",
+  ).length;
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client) {
+      setIsLoadingBooks(false);
+      return;
+    }
+
+    let active = true;
+
+    async function loadBooks(database: NonNullable<typeof supabase>) {
+      const { data, error } = await database.from("books").select("*").order("title");
+      if (!active) return;
+
+      if (error) {
+        setPageMessage(`Couldn't load the book collection: ${error.message}`);
+      } else {
+        setBooks(data ?? []);
+      }
+      setIsLoadingBooks(false);
+    }
+
+    void loadBooks(client).catch((error: unknown) => {
+      if (!active) return;
+      setPageMessage(`Couldn't load the book collection: ${errorMessage(error)}`);
+      setIsLoadingBooks(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+
+    let active = true;
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setAuthMessage("");
+    });
+
+    void client.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) setAuthMessage(`Couldn't check your sign-in: ${error.message}`);
+      setSession(data.session);
+    }).catch((error: unknown) => {
+      if (active) setAuthMessage(`Couldn't check your sign-in: ${errorMessage(error)}`);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    const client = supabase;
+    const currentSession = session;
+    if (!client || !currentSession) {
+      setBorrowRequests([]);
+      setIsLoadingRequests(false);
+      return;
+    }
+
+    let active = true;
+    setIsLoadingRequests(true);
+
+    async function loadRequests(database: NonNullable<typeof supabase>, borrowerSession: Session) {
+      const { data, error } = await database
+        .from("borrow_requests")
+        .select("*")
+        .eq("borrower_id", borrowerSession.user.id)
+        .order("requested_at", { ascending: false });
+
+      if (!active) return;
+      if (error) {
+        setPageMessage(`Couldn't load your requests: ${error.message}`);
+      } else {
+        setBorrowRequests(data ?? []);
+      }
+      setIsLoadingRequests(false);
+    }
+
+    void loadRequests(client, currentSession).catch((error: unknown) => {
+      if (!active) return;
+      setPageMessage(`Couldn't load your requests: ${errorMessage(error)}`);
+      setIsLoadingRequests(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [session]);
 
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
@@ -174,22 +172,105 @@ function App() {
         event.preventDefault();
         document.querySelector<HTMLInputElement>("#searchInput")?.focus();
       }
+      if (event.key === "Escape") setIsAuthDialogOpen(false);
     }
 
     document.addEventListener("keydown", focusSearch);
     return () => document.removeEventListener("keydown", focusSearch);
   }, []);
 
-  function toggleBorrow(bookId: string) {
-    setBorrowedBooks((currentBooks) => {
-      const nextBooks = new Set(currentBooks);
-      if (nextBooks.has(bookId)) {
-        nextBooks.delete(bookId);
+  async function handleAuthSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+
+    setIsSubmittingAuth(true);
+    setAuthMessage("");
+
+    try {
+      const result =
+        authMode === "signUp"
+          ? await supabase.auth.signUp({ email, password })
+          : await supabase.auth.signInWithPassword({ email, password });
+
+      if (result.error) {
+        setAuthMessage(result.error.message);
+      } else if (authMode === "signUp" && !result.data.session) {
+        setAuthMessage("Check your email to confirm your account, then sign in.");
       } else {
-        nextBooks.add(bookId);
+        setIsAuthDialogOpen(false);
+        setPassword("");
       }
-      return nextBooks;
-    });
+    } catch (error: unknown) {
+      setAuthMessage(errorMessage(error));
+    } finally {
+      setIsSubmittingAuth(false);
+    }
+  }
+
+  async function handleSignOut() {
+    if (!supabase) return;
+
+    const { error } = await supabase.auth.signOut();
+    if (error) setPageMessage(`Couldn't sign out: ${error.message}`);
+    else setPageMessage("");
+  }
+
+  async function handleBookAction(book: Book) {
+    if (!supabase) return;
+    if (!session) {
+      setAuthMode("signIn");
+      setAuthMessage("Sign in or create an account to request a book.");
+      setIsAuthDialogOpen(true);
+      return;
+    }
+
+    const request = requestByBook.get(book.id);
+    if (request?.status === "approved") return;
+
+    setBusyBookId(book.id);
+    setPageMessage("");
+
+    try {
+      const result =
+        request?.status === "pending"
+          ? await supabase.rpc("cancel_borrow_request", { p_request_id: request.id })
+          : await supabase.rpc("request_book", { p_book_id: book.id });
+
+      if (result.error) {
+        setPageMessage(result.error.message);
+        return;
+      }
+
+      const [requestsResult, booksResult] = await Promise.all([
+        supabase
+          .from("borrow_requests")
+          .select("*")
+          .eq("borrower_id", session.user.id)
+          .order("requested_at", { ascending: false }),
+        supabase.from("books").select("*").order("title"),
+      ]);
+
+      if (requestsResult.error) {
+        setPageMessage(`Your request was saved, but the list couldn't refresh: ${requestsResult.error.message}`);
+      } else {
+        setBorrowRequests(requestsResult.data ?? []);
+      }
+      if (booksResult.error) {
+        setPageMessage(`Your request was saved, but book availability couldn't refresh: ${booksResult.error.message}`);
+      } else {
+        setBooks(booksResult.data ?? []);
+      }
+    } catch (error: unknown) {
+      setPageMessage(errorMessage(error));
+    } finally {
+      setBusyBookId(null);
+    }
+  }
+
+  function openAuthDialog() {
+    setAuthMode("signIn");
+    setAuthMessage("");
+    setIsAuthDialogOpen(true);
   }
 
   return (
@@ -220,15 +301,21 @@ function App() {
 
           <div className="welcome">
             <span className="welcome-copy">
-              <span className="welcome-label">Welcome to</span>
-              <span className="welcome-title">your next chapter</span>
+              <span className="welcome-label">{session ? "Signed in as" : "Welcome to"}</span>
+              <span className="welcome-title">{session?.user.email ?? "your next chapter"}</span>
             </span>
-            <span className="profile-mark" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
+            <button
+              className="profile-mark"
+              type="button"
+              aria-label={session ? "Sign out" : "Sign in"}
+              onClick={session ? () => void handleSignOut() : openAuthDialog}
+              disabled={!supabase}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="7.5" r="2.4" />
                 <path d="M7.5 19v-1.6a4.5 4.5 0 0 1 9 0V19zM12 10v4m-2-2h4" />
               </svg>
-            </span>
+            </button>
           </div>
         </div>
       </header>
@@ -251,11 +338,26 @@ function App() {
               <span>Books to explore</span>
             </div>
             <div className="stat-card">
-              <strong>{borrowedBooks.size}</strong>
-              <span>On the shelf</span>
+              <strong>{activeRequestCount}</strong>
+              <span>My requests</span>
             </div>
           </div>
         </section>
+
+        {!supabase && (
+          <div className="status-banner" role="alert">
+            Supabase isn&apos;t configured. Copy <code>.env.example</code> to <code>.env.local</code>,
+            add your project URL and public anon key, and restart the app.
+          </div>
+        )}
+        {pageMessage && (
+          <div className="status-banner" role="alert">
+            {pageMessage}
+            <button type="button" onClick={() => setPageMessage("")} aria-label="Dismiss message">
+              Dismiss
+            </button>
+          </div>
+        )}
 
         <nav className="category-list" aria-label="Filter books by category">
           {categories.map((category) => (
@@ -283,38 +385,78 @@ function App() {
           </div>
 
           <div className="book-grid">
-            {visibleBooks.length === 0 ? (
+            {isLoadingBooks ? (
+              <div className="empty-state">
+                <h3>Finding your next story…</h3>
+                <p>Loading the collection from Charissa Library.</p>
+              </div>
+            ) : visibleBooks.length === 0 ? (
               <div className="empty-state">
                 <span className="empty-icon" aria-hidden="true"><SearchIcon /></span>
-                <h3>No stories found just yet</h3>
-                <p>Try a different title, author, or category.</p>
+                <h3>{searchTerm || activeCategory !== "All" ? "No stories found just yet" : "The shelves are waiting"}</h3>
+                <p>
+                  {searchTerm || activeCategory !== "All"
+                    ? "Try a different title, author, or category."
+                    : "Books will appear here once they are added to the Supabase catalog."}
+                </p>
               </div>
             ) : (
               visibleBooks.map((book) => {
-                const isBorrowed = borrowedBooks.has(book.id);
+                const request = requestByBook.get(book.id);
+                const isPending = request?.status === "pending";
+                const isApproved = request?.status === "approved";
+                const isBusy = busyBookId === book.id;
+                const isUnavailable = book.available_copies === 0;
+                const requestStatus = request ? {
+                  pending: "Request pending",
+                  approved: "Borrowed",
+                  rejected: "Not approved",
+                  returned: "Returned",
+                  cancelled: "Cancelled",
+                }[request.status] : null;
+
                 return (
                   <article className="book-card" key={book.id}>
-                    <div className={`book-cover ${book.cover}`} role="img" aria-label={`Illustrated cover for ${book.title}`}>
+                    <div className={`book-cover ${book.cover_theme}`} role="img" aria-label={`Illustrated cover for ${book.cover_title}`}>
                       <span className="cover-decoration" aria-hidden="true" />
                       <div className="cover-label">
-                        <span>{book.coverNote}</span>
-                        <strong>{book.coverTitle}</strong>
+                        <span>{book.cover_note}</span>
+                        <strong>{book.cover_title}</strong>
                       </div>
                     </div>
                     <div className="book-info">
                       <div className="book-meta">
                         <span className="genre-label">{book.genre}</span>
-                        <span className="availability">{isBorrowed ? "On your shelf" : "Available"}</span>
+                        <span className={isUnavailable ? "availability unavailable" : "availability"}>
+                          {requestStatus ?? `${book.available_copies} available`}
+                        </span>
                       </div>
                       <h3 className="book-title" title={book.title}>{book.title}</h3>
                       <p className="book-author">{book.author}</p>
                       <button
-                        className={`borrow-button${isBorrowed ? " is-borrowed" : ""}`}
+                        className={`borrow-button${isPending || isApproved ? " is-borrowed" : ""}`}
                         type="button"
-                        aria-pressed={isBorrowed}
-                        onClick={() => toggleBorrow(book.id)}
+                        aria-pressed={isPending}
+                        disabled={
+                          !supabase ||
+                          isBusy ||
+                          isLoadingRequests ||
+                          isApproved ||
+                          (isUnavailable && !isPending)
+                        }
+                        onClick={() => void handleBookAction(book)}
                       >
-                        {isBorrowed ? "On your shelf · Remove" : "Borrow this book"}
+                        {isBusy
+                          ? "Saving…"
+                          : isPending
+                            ? "Cancel request"
+                            : isApproved
+                              ? "Currently borrowed"
+                              : isUnavailable
+                                ? "Unavailable"
+                                : session
+                                  ? "Request a copy"
+                                  : "Sign in to request"}
                       </button>
                     </div>
                   </article>
@@ -330,6 +472,70 @@ function App() {
           <span className="footer-note">Charissa Library · Neighborhood library</span>
         </footer>
       </main>
+
+      {isAuthDialogOpen && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsAuthDialogOpen(false);
+          }}
+        >
+          <section className="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+            <button
+              className="dialog-close"
+              type="button"
+              aria-label="Close sign-in dialog"
+              onClick={() => setIsAuthDialogOpen(false)}
+            >
+              ×
+            </button>
+            <p className="section-kicker">Your library account</p>
+            <h2 id="auth-title">{authMode === "signIn" ? "Welcome back" : "Join the library"}</h2>
+            <p className="auth-description">
+              {authMode === "signIn"
+                ? "Sign in to request books and keep track of your shelf."
+                : "Create an account to start requesting books."}
+            </p>
+            <form className="auth-form" onSubmit={(event) => void handleAuthSubmit(event)}>
+              <label htmlFor="auth-email">Email address</label>
+              <input
+                id="auth-email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+              <label htmlFor="auth-password">Password</label>
+              <input
+                id="auth-password"
+                type="password"
+                autoComplete={authMode === "signIn" ? "current-password" : "new-password"}
+                minLength={6}
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              {authMessage && <p className="auth-message" role="alert">{authMessage}</p>}
+              <button className="borrow-button auth-submit" type="submit" disabled={isSubmittingAuth}>
+                {isSubmittingAuth ? "Please wait…" : authMode === "signIn" ? "Sign in" : "Create account"}
+              </button>
+            </form>
+            <p className="auth-switch">
+              {authMode === "signIn" ? "New to the library?" : "Already have an account?"}
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode(authMode === "signIn" ? "signUp" : "signIn");
+                  setAuthMessage("");
+                }}
+              >
+                {authMode === "signIn" ? "Create an account" : "Sign in"}
+              </button>
+            </p>
+          </section>
+        </div>
+      )}
     </>
   );
 }
